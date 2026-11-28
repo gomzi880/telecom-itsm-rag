@@ -13,6 +13,7 @@ __pycache__/
 .streamlit/secrets.toml
 .env
 *.local
+test_live.py
 
 # IDE
 .vscode/
