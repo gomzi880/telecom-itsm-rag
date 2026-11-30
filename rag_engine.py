@@ -76,6 +76,7 @@ class TelecomRAGEngine:
         self.chunks: List[Dict[str, Any]] = TelecomITSMKnowledgeBase.get_chunks()
         self.index: Optional[faiss.IndexFlatIP] = None
         self.cached_embeddings: Optional[np.ndarray] = None
+        self.embedding_error: Optional[str] = None
         
         # Initialize OpenAI Client for Embeddings
         self.openai_client = None
@@ -101,27 +102,36 @@ class TelecomRAGEngine:
         return True, "Configured and ready."
 
     def build_or_load_index(self) -> bool:
-        """Create FAISS Index using OpenAI text-embedding-3-small."""
+        """Create FAISS Index using OpenAI text-embedding-3-small with fallback handling."""
         if not self.openai_client:
             return False
             
         texts = [f"Title: {c['title']}\nSection: {c['section']}\n\n{c['text']}" for c in self.chunks]
         
-        # Call OpenAI embedding endpoint
-        response = self.openai_client.embeddings.create(
-            input=texts,
-            model=self.embedding_model
-        )
-        
-        raw_embeddings = [record.embedding for record in response.data]
-        embeddings = np.array(raw_embeddings, dtype=np.float32)
-        
-        # Normalize for Cosine Similarity using Inner Product (IndexFlatIP)
-        faiss.normalize_L2(embeddings)
-        self.index = faiss.IndexFlatIP(self.embedding_dimension)
-        self.index.add(embeddings)
-        self.cached_embeddings = embeddings
-        return True
+        try:
+            # Call OpenAI embedding endpoint
+            response = self.openai_client.embeddings.create(
+                input=texts,
+                model=self.embedding_model
+            )
+            
+            raw_embeddings = [record.embedding for record in response.data]
+            embeddings = np.array(raw_embeddings, dtype=np.float32)
+            
+            # Normalize for Cosine Similarity using Inner Product (IndexFlatIP)
+            faiss.normalize_L2(embeddings)
+            self.index = faiss.IndexFlatIP(self.embedding_dimension)
+            self.index.add(embeddings)
+            self.cached_embeddings = embeddings
+            self.embedding_error = None
+            return True
+        except Exception as e:
+            err_msg = str(e)
+            if "429" in err_msg or "credits" in err_msg.lower():
+                self.embedding_error = "OpenAI Quota Exceeded (429 - No credits remaining). Fallback retriever active."
+            else:
+                self.embedding_error = f"Embedding error: {err_msg}"
+            return False
 
     def retrieve(self, query: str, top_k: int = 3) -> List[Dict[str, Any]]:
         """Retrieve top-k relevant document chunks with cosine similarity scores."""

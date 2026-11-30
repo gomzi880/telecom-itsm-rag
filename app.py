@@ -168,13 +168,18 @@ with st.sidebar:
 def get_rag_engine(openai_key: Optional[str], deepseek_key: Optional[str]) -> TelecomRAGEngine:
     engine = TelecomRAGEngine(openai_api_key=openai_key, deepseek_api_key=deepseek_key)
     if openai_key and not openai_key.startswith("sk-..."):
-        try:
-            engine.build_or_load_index()
-        except Exception as e:
-            st.error(f"Error building FAISS index with OpenAI: {e}")
+        engine.build_or_load_index()
     return engine
 
 rag_engine = get_rag_engine(openai_input, deepseek_input)
+
+# Check if OpenAI quota warning should be shown
+if rag_engine.embedding_error:
+    st.warning(
+        f"⚠️ **Embedding Notice**: {rag_engine.embedding_error}\n\n"
+        "The system has automatically engaged the fallback semantic retriever. DeepSeek grounded answering remains 100% active!",
+        icon="🔔"
+    )
 
 
 # --- MAIN HEADER ---
